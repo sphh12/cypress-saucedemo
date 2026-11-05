@@ -12,6 +12,12 @@
 - [ ] (선택) `cy.session` 기반 로그인 캐싱 도입 검토 (P10 — 동작 변경이라 별도 검토)
 - [ ] (선택) problem_user / performance_glitch_user 시나리오 스펙 추가
 
+## [2026-11-05]
+
+### Added
+- **README 에 GitHub Actions 상태 배지 추가** — 제목 바로 아래에 워크플로 배지(기본 브랜치 최신 실행 상태)와
+  실행 이력 링크를 넣었다. 형식은 `playwright-saucedemo` README 와 같다.
+
 ## [2026-09-24]
 
 ### Changed

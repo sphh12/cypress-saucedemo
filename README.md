@@ -1,5 +1,13 @@
 # Cypress E2E 테스트 자동화 템플릿
 
+[![CI](https://github.com/sphh12/cypress-saucedemo/actions/workflows/cypress.yml/badge.svg)](https://github.com/sphh12/cypress-saucedemo/actions/workflows/cypress.yml)
+
+> 배지는 기본 브랜치의 최신 CI 실행 상태다.
+>
+> 매일 KST 03:17 데일리 회귀가 돌기 때문에 대개 그 결과를 가리킨다.
+>
+> 스케줄 실행만 따로 보려면 [Actions — event:schedule](https://github.com/sphh12/cypress-saucedemo/actions/workflows/cypress.yml?query=event%3Aschedule) 참고.
+
 > **테스트 대상: Swag Labs ([saucedemo.com](https://www.saucedemo.com/))**
 > Sauce Labs가 테스트 자동화 연습용으로 공개 운영하는 데모 쇼핑몰입니다. 로그인 → 상품 목록 → 상품 상세 → 장바구니 → 체크아웃(배송정보·주문확인·완료)으로 이어지는 전자상거래 핵심
 > 플로우를 제공하며, 정상 계정(`standard_user`) 외에 잠금 계정(`locked_out_user`), UI 결함 계정(`problem_user`), 로딩 지연
