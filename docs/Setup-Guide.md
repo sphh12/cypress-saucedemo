@@ -45,15 +45,17 @@ npm error ✖  Downloading Cypress  [FAILED: self-signed certificate in certific
 #    Windows: %LOCALAPPDATA%\Cypress\Cache  /  macOS: ~/Library/Caches/Cypress
 npx cypress cache list
 
-# 2) 캐시에 package.json과 같은 버전(15.14.1)이 있으면, 바이너리 다운로드를 건너뛰고 설치
+# 2) 캐시에 package.json과 같은 버전(15.21.2)이 있으면, 바이너리 다운로드를 건너뛰고 설치
 CYPRESS_INSTALL_BINARY=0 npm install
 
 # (Windows PowerShell 은)
 $env:CYPRESS_INSTALL_BINARY="0"; npm install
 ```
 
-> 이 프로젝트는 이 문제 때문에 `package.json`의 cypress 버전을 **15.14.1로 정확 고정**해 두었습니다
+> 이 프로젝트는 이 문제 때문에 `package.json`의 cypress 버전을 **15.21.2로 정확 고정**해 두었습니다
 > (범위 버전 `^` 사용 시 npm이 캐시에 없는 최신 버전을 설치해 바이너리 불일치가 발생).
+> 2026-12-06에 15.14.1 → 15.21.2로 올렸습니다. 15.14.1은 Chrome 158 이상에서 두 번째 spec을 열 때
+> `* is not a valid URL`로 멈춥니다(Cypress #35195). 캐시에 15.14.1만 있다면 위 방법으로 15.21.2 캐시를 새로 만드세요.
 > 캐시에 해당 버전이 아예 없다면: 제한 없는 네트워크에서 한 번 설치해 캐시를 만들거나, 사내 CA 인증서를 `NODE_EXTRA_CA_CERTS` 환경변수로 지정하세요.
 
 ---

@@ -12,6 +12,24 @@
 - [ ] (선택) `cy.session` 기반 로그인 캐싱 도입 검토 (P10 — 동작 변경이라 별도 검토)
 - [ ] (선택) problem_user / performance_glitch_user 시나리오 스펙 추가
 
+## [2026-12-06]
+
+### Fixed
+
+- **CI 야간 회귀가 11-28부터 매일 실패하던 문제** — 첫 spec 은 통과하고 두 번째 spec 을 여는 순간
+  `Error: * is not a valid URL` 로 Cypress 가 멈췄다.
+  - 원인: GitHub 러너 이미지가 Chrome 157 → 158 로 바뀜(11-27 성공 · 11-28 실패, Cypress 는 둘 다 15.14.1).
+    Cypress 공식 변경 이력에 같은 증상이 있다(#35195, 15.21.2 · 16.3.0 에서 수정).
+  - 조치: `package.json` cypress `15.14.1` → `15.21.2` (정확 고정 유지, 같은 메이저라 설정 변경 없음).
+    직접 의존성 중 바뀐 것은 cypress 하나뿐이고 나머지 lock 변경은 cypress 하위 패키지다.
+    15.21.2 에는 `cypress open` 보안 취약점 수정 2건(GHSA-pgrh-36vg-cqj7 · GHSA-x3c4-839h-qv4x)도 들어 있다.
+  - `docs/Setup-Guide.md`: 회사망 캐시 절의 고정 버전 표기를 15.21.2 로 고치고 올린 이유를 적었다.
+
+### 검증
+
+- 수정 전: 로컬 Chrome 158 + Cypress 15.14.1 에서 `cart` → `checkout` 2 spec 실행 시 CI 와 같은 에러 재현
+- 수정 후: 로컬 Chrome 158 + Cypress 15.21.2 에서 saucedemo 7 스펙 / 27 테스트 전부 통과
+
 ## [2026-11-05]
 
 ### Added
