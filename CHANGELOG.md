@@ -30,6 +30,8 @@
 ### 검증
 - 로컬(Cypress 15.21.2 · electron): saucedemo 2 spec 실행 → spec 별 JSON 생성 확인. 임시 spec 으로 재시도 후 통과 · 실패 · 건너뜀을
   만들어 요약 표에 각각 잡히는 것과 '중간 멈춤' 경고 확인(임시 spec 은 삭제). actionlint · YAML 파싱 · `node --check` 통과.
+- CI: 런 49495034830(작업 브랜치 `ci/report-summary`) ✅ — 요약(통과 27), 아티팩트에 `reports/html/index.html` 과 spec 별 요약 7개 포함 확인.
+  `.jsons` 는 정상 실행에서는 리포트로 합쳐진 뒤 지워지므로, `include-hidden-files` 효과는 중간에 멈춘 날에만 드러난다.
 
 ## [2026-12-06]
 
