@@ -65,16 +65,40 @@ jobs:
       #   example/* : example.cypress.io 를 치는 Kitchen Sink 학습 예제 (외부 사이트)
       # 따라서 이 프로젝트의 실제 스위트(saucedemo, 7 스펙 / 27 테스트)만 돌린다.
       - name: "테스트 실행 (CI: 실패 시 2회 재시도)"
+        id: test
         run: npx cypress run --browser chrome --spec "cypress/e2e/saucedemo/**/*.cy.js" --config retries=2
 
       # 성공/실패 무관하게 업로드한다. 비디오는 리포터가 reports/html/videos 로 복사하며,
       # 성공한 스펙의 비디오는 cypress.config.js 의 after:spec 훅이 이미 삭제한 상태다.
+      # include-hidden-files: 리포터는 spec 별 결과 JSON 을 숨김 폴더(reports/html/.jsons)에 쌓고
+      #   실행이 끝날 때 HTML 로 합친다. 중간에 Cypress 가 죽으면 HTML 은 없고 이 JSON 만 남는데,
+      #   upload-artifact 는 기본으로 숨김 파일을 빼서 아티팩트가 통째로 비었다(2026-12-03·05·06 실패 런).
       - name: 리포트 업로드 (실패 시에도 항상)
+        id: upload
         uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: cypress-report
           path: |
             cypress/reports/html/
+            cypress/reports/summary/
             cypress/screenshots/
+          include-hidden-files: true
           retention-days: 30
+
+      # 실행 화면(Summary)에 결과 표를 남긴다 — zip 을 받지 않아도 통과·실패·재시도 수가 보인다.
+      # 재시도 정보는 cypress.config.js 의 after:spec 이 남긴 cypress/reports/summary/*.json 에서 읽는다.
+      # --cypress-specs 는 위 '테스트 실행'의 --spec 과 같은 폴더로 맞춘다(중간에 멈춘 실행 감지용).
+      # 요약이 실패해도 잡 결과는 바꾸지 않는다(continue-on-error). python3 은 러너 기본 설치본을 쓴다.
+      - name: 결과 요약 (Job Summary)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: >-
+          python3 .github/scripts/report_summary.py
+          --title "cypress - saucedemo"
+          --cypress cypress/reports/summary
+          --cypress-specs cypress/e2e/saucedemo
+          --artifact cypress-report --open reports/html/index.html
+          --artifact-url "${{ steps.upload.outputs.artifact-url }}"
+          --step-outcome "${{ steps.test.outcome }}"
+          --partial-open "reports/summary/ (spec 별 JSON)"

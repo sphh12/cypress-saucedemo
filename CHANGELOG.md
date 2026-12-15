@@ -12,6 +12,25 @@
 - [ ] (선택) `cy.session` 기반 로그인 캐싱 도입 검토 (P10 — 동작 변경이라 별도 검토)
 - [ ] (선택) problem_user / performance_glitch_user 시나리오 스펙 추가
 
+## [2026-12-15]
+
+### Fixed
+- **실행이 중간에 죽으면 리포트 아티팩트가 통째로 비던 문제** — 12-03 · 05 · 06 실패 런은 아티팩트가 0개였다
+  (로그: `No files were found with the provided path`). 리포터는 spec 별 결과 JSON 을 숨김 폴더
+  `cypress/reports/html/.jsons` 에 쌓고 실행이 끝날 때 HTML 로 합치는데, 두 번째 spec 에서 Cypress 가 죽어 HTML 이 없었고,
+  남아 있던 JSON 은 upload-artifact 가 기본으로 숨김 파일을 빼서 올라가지 않았다. 업로드에 `include-hidden-files: true` 추가.
+
+### Added
+- **CI 결과 요약(Job Summary)**: 실행 화면 Summary 탭에 전체 · 통과 · 실패 · 건너뜀 · **재시도 후 통과** 수와 실패 사유를 표로 남긴다.
+  mochawesome 리포트는 재시도(attempts) 정보를 남기지 않아(`saveAllAttempts: false` 와 별개), `cypress.config.js` 의 `after:spec` 이
+  spec 마다 결과와 시도 횟수를 `cypress/reports/summary/*.json` 에 남기고 요약이 이를 읽는다. spec 이 끝날 때마다 쓰므로
+  실행이 중간에 죽어도 끝난 spec 결과는 남고, 대상 spec 수와 비교해 "7개 중 N개만 결과" 경고를 띄운다. 이 폴더도 아티팩트에 넣었다.
+  같은 스크립트(`.github/scripts/report_summary.py`)를 playwright-saucedemo · cypress-saucedemo · appium_saucelabs · maestro_sauceLabs 4곳에 똑같이 두었다 — 고치면 함께 고친다. 테스트 단계가 실패로 끝났는데 결과에 실패가 없으면(기기 연결이 끊겨 중간 종료 등) '중간에 멈췄어요' 경고를 띄우고, 업로드된 파일이 없으면 열라는 안내를 뺀다.
+
+### 검증
+- 로컬(Cypress 15.21.2 · electron): saucedemo 2 spec 실행 → spec 별 JSON 생성 확인. 임시 spec 으로 재시도 후 통과 · 실패 · 건너뜀을
+  만들어 요약 표에 각각 잡히는 것과 '중간 멈춤' 경고 확인(임시 spec 은 삭제). actionlint · YAML 파싱 · `node --check` 통과.
+
 ## [2026-12-06]
 
 ### Fixed

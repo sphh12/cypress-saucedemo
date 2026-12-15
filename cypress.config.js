@@ -2,6 +2,33 @@ const { defineConfig } = require('cypress');
 const fs = require('fs');
 const path = require('path');
 
+// CI 실행 화면(Job Summary)용 spec 별 결과 — .github/scripts/report_summary.py 가 읽는다.
+// mochawesome 리포트에는 재시도(attempts) 정보가 남지 않아, 재시도 후 통과한 플레이키를 여기서 센다.
+// spec 이 끝날 때마다 파일로 남기므로, 실행이 중간에 죽어도 끝난 spec 의 결과는 남는다.
+const SPEC_SUMMARY_DIR = path.join('cypress', 'reports', 'summary');
+
+function writeSpecSummary(spec, results) {
+    try {
+        fs.mkdirSync(SPEC_SUMMARY_DIR, { recursive: true });
+        const summary = {
+            spec: spec.relative,
+            error: (results && results.error) || null,
+            tests: ((results && results.tests) || []).map((test) => ({
+                title: [].concat(test.title || []).join(' › '),
+                state: test.state,
+                attempts: (test.attempts || []).length || 1,
+                error: test.displayError ? String(test.displayError).split('\n')[0] : null,
+            })),
+        };
+        const fileName = spec.relative.replace(/[\\/]/g, '__') + '.json';
+        fs.writeFileSync(path.join(SPEC_SUMMARY_DIR, fileName), JSON.stringify(summary, null, 2));
+        console.log(`spec 요약 저장: ${fileName} (테스트 ${summary.tests.length}개)`);
+    } catch (e) {
+        // 요약은 부가 기능이라 실패해도 테스트 진행을 막지 않는다
+        console.error(`spec 요약 저장 실패: ${e.message}`);
+    }
+}
+
 module.exports = defineConfig({
     chromeWebSecurity: false,
 
@@ -66,6 +93,7 @@ module.exports = defineConfig({
 
             // 성공한 테스트의 비디오 자동 삭제 (실패 시에만 비디오 유지)
             on('after:spec', (spec, results) => {
+                writeSpecSummary(spec, results);
                 if (results && results.video) {
                     const hasFailures = results.tests && results.tests.some(
                         (test) => test.attempts && test.attempts.some((attempt) => attempt.state === 'failed')
