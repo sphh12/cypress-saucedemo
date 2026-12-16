@@ -4,11 +4,12 @@ name: "cypress - saucedemo"
 
 # Actions 탭 목록에 표시되는 "런 이름". 지정하지 않으면 GitHub 이 이벤트별 기본값
 # (push 는 커밋 메시지, schedule 은 워크플로 이름)으로 채운다.
-# 결과가 빈 문자열이면 그 기본값으로 대체되므로, 스케줄·수동 실행만 라벨을 붙이고
+# 결과가 빈 문자열이면 그 기본값으로 대체되므로, 스케줄·수동·Teams 실행만 라벨을 붙이고
 # push/PR 은 커밋 메시지가 그대로 보이도록 빈 문자열을 반환한다.
 run-name: >-
   ${{ github.event_name == 'schedule' && '[Daily] Regression Test'
   || github.event_name == 'workflow_dispatch' && format('[Manual] Regression Test — {0}', github.actor)
+  || github.event_name == 'repository_dispatch' && '[Teams] Regression Test'
   || '' }}
 
 on:
@@ -18,6 +19,9 @@ on:
     branches: [main]
   # Actions 탭에서 수동 실행 가능
   workflow_dispatch:
+  # Teams 버튼(Power Automate)에서 보내는 실행 요청 — 기본 브랜치(main)의 파일만 동작한다.
+  repository_dispatch:
+    types: [teams-regression]
   # 야간 회귀 — 코드 변경이 없어도 매일 1회 실행해 대상 사이트(saucedemo) 변화와
   # 플레이키 테스트를 감지한다. cron 은 UTC 기준이며 기본 브랜치에서만 동작한다.
   #   '17 18 * * *' = UTC 18:17 = KST 03:17 (다음날 새벽 / KST = UTC+9)

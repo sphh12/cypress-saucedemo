@@ -12,6 +12,12 @@
 - [ ] (선택) `cy.session` 기반 로그인 캐싱 도입 검토 (P10 — 동작 변경이라 별도 검토)
 - [ ] (선택) problem_user / performance_glitch_user 시나리오 스펙 추가
 
+## [2026-12-16]
+
+### Added
+- **Teams 버튼으로 회귀 테스트 실행** — Teams 채팅방 카드의 버튼(Power Automate)이 보내는 `repository_dispatch` 이벤트 `teams-regression`을 받아 정기 실행과 같은 테스트를 돌린다. 런 제목은 `[Teams] Regression Test`.
+  `repository_dispatch` 는 기본 브랜치(main)의 워크플로 파일만 동작한다. 요청자(Teams 사용자) 정보는 이벤트 페이로드에 넣지 않는다.
+
 ## [2026-12-15]
 
 ### Fixed
