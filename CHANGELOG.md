@@ -12,6 +12,11 @@
 - [ ] (선택) `cy.session` 기반 로그인 캐싱 도입 검토 (P10 — 동작 변경이라 별도 검토)
 - [ ] (선택) problem_user / performance_glitch_user 시나리오 스펙 추가
 
+## [2026-12-21]
+
+### Changed
+- **중복 확인 잡 이름 `busy` → `duplicate-check`** — Actions 화면에서 이름만 보고도 하는 일을 알 수 있게 잡·단계 ID와 참조(`needs` · 출력 `skip`)를 바꿨다(사용자 요청). 동작은 같다. Teams 흐름은 잡 ID를 쓰지 않아 설정을 바꾸지 않는다. 스크립트 명령 `teams_card.py busy`는 화면에 안 보여 그대로 둔다.
+
 ## [2026-12-18]
 
 ### Added
