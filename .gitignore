@@ -170,6 +170,9 @@ cypress/diag-log.txt
 result/
 # 실행 결과 히스토리 보관 폴더 (shell/archive-report.mjs)
 cypress-history/
+# Teams 「재실행 - 실패만」 목록 (커밋되면 정기 · push 실행도 그 목록만 돈다)
+failed-items.txt
+failed-tests.json
 
 ######################
 # Node.js

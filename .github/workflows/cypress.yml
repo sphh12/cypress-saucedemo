@@ -53,11 +53,11 @@ jobs:
       - name: 실패 목록 받기 (Teams 재실행)
         if: ${{ github.event.client_payload.mode == 'failed' }}
         continue-on-error: true
-        timeout-minutes: 3   # 멈춰도 잡이 시간 제한까지 끌려가지 않게
+        timeout-minutes: 1   # 앞 잡의 제한이 5분이라 테스트 잡(3분)보다 짧게 끊는다
         uses: actions/download-artifact@v8
         with:
           name: teams-failed-tests
-          path: teams-failed
+          path: ${{ runner.temp }}/teams-failed   # 확인하기 전이라 작업 폴더 밖에 푼다
           run-id: ${{ github.event.client_payload.run_id }}
           github-token: ${{ github.token }}
       - name: 같은 테스트 실행 중인지 확인 (Teams)
@@ -86,7 +86,7 @@ jobs:
             --api "${{ github.api_url }}" \
             --mode="$RERUN_MODE" \
             --source-run="$SOURCE_RUN" \
-            --list teams-failed/failed-tests.json \
+            --list "${{ runner.temp }}/teams-failed/failed-tests.json" \
             --out teams-busy.json)
           # 「이미 실행 중」·「실패 목록 없음」 카드를 2xx 로 보냈을 때만 건너뛴다 — 보내지 못하면 요청이 말없이 사라지지 않게 테스트 잡으로 넘긴다
           # (실패 목록이 없으면 테스트 잡이 목록 확인에서 멈춘다). 「재실행 시작」 카드는 알림일 뿐이라 건너뛰지 않는다
@@ -116,6 +116,8 @@ jobs:
       contents: read
     env:
       TEAMS_RERUN_MODE: ${{ github.event.client_payload.mode }}   # 재실행 버튼이 보낸 값(failed · all). 그 밖의 실행은 빈 값
+      # 결과 요약·결과 카드가 「spec N개 중 M개만 돌았다」를 볼 폴더. 「실패만」은 일부만 도는 것이 정상이라 비워 둔다
+      TEAMS_CYPRESS_SPECS: ${{ github.event.client_payload.mode != 'failed' && 'cypress/e2e/saucedemo' || '' }}
     steps:
       # 걸린 시간(결과 카드 제목 끝)을 재려고 잡 시작 시각을 남긴다
       - name: 시작 시각 기록 (Teams 결과 카드용)
@@ -132,7 +134,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: teams-failed-tests
-          path: teams-failed
+          path: ${{ runner.temp }}/teams-failed   # 확인하기 전이라 작업 폴더 밖에 푼다
           run-id: ${{ github.event.client_payload.run_id }}
           github-token: ${{ github.token }}
 
@@ -150,7 +152,7 @@ jobs:
             --run-id "${{ github.run_id }}" \
             --api "${{ github.api_url }}" \
             --source-run="$SOURCE_RUN" \
-            --list teams-failed/failed-tests.json \
+            --list "${{ runner.temp }}/teams-failed/failed-tests.json" \
             --out failed-items.txt
 
       - uses: actions/setup-node@v7
@@ -185,9 +187,22 @@ jobs:
       #   sample/*  : 대상 앱이 설정되지 않은 플레이스홀더 스텁 (로컬에서도 실패한다)
       #   example/* : example.cypress.io 를 치는 Kitchen Sink 학습 예제 (외부 사이트)
       # 따라서 이 프로젝트의 실제 스위트(saucedemo, 7 스펙 / 27 테스트)만 돌린다.
+      # 확인된 실패 목록(failed-items.txt)이 있으면 그것만 돌린다(Teams 「재실행 - 실패만」). 그 밖에는 언제나 전체를 돌린다.
+      #   목록이 비었거나, 「실패만」인데 목록이 없으면 명령을 부르지 않고 실패로 끝낸다 — 말없이 전체가 돌지 않게.
+      #   mode 는 소문자로 바꿔 본다 — GitHub 식의 == 는 대소문자를 무시하는데 셸은 구분해서, 그대로 비교하면 서로 어긋난다.
       - name: "테스트 실행 (CI: 실패 시 2회 재시도)"
         id: test
-        run: npx cypress run --browser chrome --spec "cypress/e2e/saucedemo/**/*.cy.js" --config retries=2
+        run: |
+          if [ -f failed-items.txt ]; then
+            [ -s failed-items.txt ] || { echo "실패 목록이 비었다 — 전체를 돌리지 않고 멈춘다"; exit 1; }
+            specs=$(paste -sd, failed-items.txt)   # 한 줄에 하나 → 쉼표로 잇기
+            npx cypress run --browser chrome --spec "$specs" --config retries=2
+          elif [ "$(printf '%s' "$TEAMS_RERUN_MODE" | tr '[:upper:]' '[:lower:]')" = failed ]; then
+            echo "「실패만」인데 확인된 실패 목록이 없다 — 전체를 돌리지 않고 멈춘다"
+            exit 1
+          else
+            npx cypress run --browser chrome --spec "cypress/e2e/saucedemo/**/*.cy.js" --config retries=2
+          fi
 
       # 성공/실패 무관하게 업로드한다. 비디오는 리포터가 reports/html/videos 로 복사하며,
       # 성공한 스펙의 비디오는 cypress.config.js 의 after:spec 훅이 이미 삭제한 상태다.
@@ -209,7 +224,7 @@ jobs:
 
       # 실행 화면(Summary)에 결과 표를 남긴다 — zip 을 받지 않아도 통과·실패·재시도 수가 보인다.
       # 재시도 정보는 cypress.config.js 의 after:spec 이 남긴 cypress/reports/summary/*.json 에서 읽는다.
-      # --cypress-specs 는 위 '테스트 실행'의 --spec 과 같은 폴더로 맞춘다(중간에 멈춘 실행 감지용).
+      # --cypress-specs(잡 env 의 TEAMS_CYPRESS_SPECS)는 위 '테스트 실행'의 --spec 과 같은 폴더로 맞춘다(중간에 멈춘 실행 감지용).
       # 요약이 실패해도 잡 결과는 바꾸지 않는다(continue-on-error). python3 은 러너 기본 설치본을 쓴다.
       - name: 결과 요약 (Job Summary)
         if: ${{ !cancelled() }}
@@ -218,11 +233,37 @@ jobs:
           python3 .github/scripts/report_summary.py
           --title "cypress - saucedemo"
           --cypress cypress/reports/summary
-          --cypress-specs cypress/e2e/saucedemo
+          --cypress-specs "$TEAMS_CYPRESS_SPECS"
           --artifact cypress-report --open reports/html/index.html
           --artifact-url "${{ steps.upload.outputs.artifact-url }}"
           --step-outcome "${{ steps.test.outcome }}"
           --partial-open "reports/summary/ (spec 별 JSON)"
+
+      # 실패한 테스트의 이름을 모아 올린다 — 결과 카드의 「재실행 - 실패만」을 누르면 다음 실행이 이 목록을 받아 그것만 돌린다.
+      # 실패가 없거나 목록을 못 만들면 파일이 없고, 그러면 올리지 않는다. 카드에서 「실패만」 버튼이 빠질 뿐 잡 결과는 그대로다.
+      - name: 실패 목록 만들기 (Teams 재실행용)
+        if: ${{ always() && (github.event_name == 'repository_dispatch' || github.event_name == 'schedule') }}
+        continue-on-error: true
+        timeout-minutes: 3   # 멈춰도 잡이 시간 제한까지 끌려가지 않게
+        run: |
+          python3 .github/scripts/teams_card.py failed-list \
+            --target "cypress" \
+            --path cypress/reports/summary \
+            --job-status "${{ job.status }}" \
+            --out failed-tests.json
+
+      # overwrite: GitHub 에서 같은 실행을 다시 돌려도(시도 2) 이름이 겹쳐 실패하지 않게 한다(기본값은 같은 이름이 있으면 실패).
+      - name: 실패 목록 올리기 (Teams 재실행용)
+        id: failed-list-upload
+        if: ${{ always() && (github.event_name == 'repository_dispatch' || github.event_name == 'schedule') && hashFiles('failed-tests.json') != '' }}
+        continue-on-error: true
+        timeout-minutes: 3   # 멈춰도 잡이 시간 제한까지 끌려가지 않게
+        uses: actions/upload-artifact@v7
+        with:
+          name: teams-failed-tests
+          path: failed-tests.json
+          retention-days: 7
+          overwrite: true
 
       # 결과 카드 정보 줄의 버전·환경 칸 값을 모은다. 못 읽은 칸은 비워 두고(카드에서 생략), 실패해도 잡 결과는 그대로.
       # 취소된 잡에서도 「중단됨」 카드를 보내려고 always() — Teams 요청·정기 실행에서만 돈다.
@@ -251,7 +292,7 @@ jobs:
         run: |
           python3 .github/scripts/teams_card.py \
             --cypress cypress/reports/summary \
-            --cypress-specs cypress/e2e/saucedemo \
+            --cypress-specs "$TEAMS_CYPRESS_SPECS" \
             --step-outcome "${{ steps.test.outcome }}" \
             --name "Cypress" \
             --event "${{ github.event_name }}" \
@@ -266,6 +307,8 @@ jobs:
             --run-id "${{ github.run_id }}" \
             --mode="$TEAMS_RERUN_MODE" \
             --rerun-list failed-items.txt \
+            --failed-list failed-tests.json \
+            --failed-list-upload "${{ steps.failed-list-upload.outcome }}" \
             --out teams-card.json
           if [ ! -f teams-card.json ]; then
             echo "Teams 알림: 보내지 않음"
