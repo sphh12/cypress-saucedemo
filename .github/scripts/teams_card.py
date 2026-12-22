@@ -32,6 +32,19 @@ def debug(msg):
     print(f"[teams-card] {msg}", file=sys.stderr)
 
 
+def log_safe(value):
+    # 재실행 버튼에서 온 값(실행 번호 · mode)을 로그에 찍을 때 쓴다.
+    # 러너는 줄 중간의 ##[명령] 도 읽으므로 영문 · 숫자 · _ · - 만 남기고 40자에서 자른다
+    return re.sub(r"[^0-9A-Za-z_-]", "?", value)[:40]
+
+
+def exc_text(exc):
+    # 바깥에서 온 내용(파일 · API 응답)을 다루다 난 예외를 로그에 찍을 때 쓴다.
+    # UnicodeDecodeError 처럼 다루던 내용이 통째로 든 예외가 있어, 이 스크립트가 쓴 문장(ValueError)과
+    # 파일 · 통신 오류(OSError)만 그대로 찍고 나머지는 종류만 찍는다
+    return repr(exc) if type(exc) is ValueError or isinstance(exc, OSError) else type(exc).__name__
+
+
 # ── 판정 ─────────────────────────────────────────────────
 
 
@@ -59,7 +72,7 @@ def load_result(kind: str, path: str, cypress_specs: str | None = None, step_out
         if result is not None and step_outcome == "failure" and not result["failed"]:
             result["notes"].append(STEP_FAIL_NOTE)
     except Exception as exc:  # 결과를 못 읽어도 카드는 「결과 없음」으로 보낸다
-        debug(f"결과 읽기 실패({kind}, {path}): {exc!r}")
+        debug(f"결과 읽기 실패({kind}, {path}): {exc_text(exc)}")
         return None
     debug("결과 없음" if result is None else
           f"통과 {len(result['passed'])} / 실패 {len(result['failed'])} / "
@@ -196,8 +209,9 @@ def rich(inlines, **opts):
     return {"type": "RichTextBlock", "inlines": inlines, **opts}
 
 
-def title_text(head, cells):
-    return f"{nb(head)} — " + " · ".join(nb(c) for c in cells if c)
+def title_text(head, cells, tag=""):
+    # tag 는 제목 뒤 괄호 — 좁은 화면에서 그 앞에서 줄이 바뀌게 보통 빈칸으로 잇는다
+    return nb(head) + (f" ({nb(tag)})" if tag else "") + " — " + " · ".join(nb(c) for c in cells if c)
 
 
 def info_text(meta, result, with_counts):
@@ -315,10 +329,12 @@ def build_card(state: str, result: dict | None, meta: dict) -> dict:
     if overran(meta):  # 「실패만」이라고 적으면 전체가 돈 것을 모르게 된다
         meta = {**meta, "trigger": "재실행"}
         warning = [tb(MSG_OVERRUN, spacing="Medium")]
+    # 재실행 버튼으로 돈 결과는 제목에도 적는다 — 정보 줄은 작아서, 일부만 돈 통과를 전체 통과로 오해하기 쉽다
+    kind = next((t for t in RERUN_TITLES.values() if meta["trigger"].startswith(t)), "")
 
     if state == "pass":
         status = [f"{len(result['passed'])}/{len(result['passed']) + len(result['failed'])} 통과"]
-        return envelope(style, title_text(head, status + [duration]), info_text(meta, result, True), warning, view)
+        return envelope(style, title_text(head, status + [duration], kind), info_text(meta, result, True), warning, view)
     if state == "fail":
         status, body = [f"{len(result['failed'])}건 실패"], [summary_block(result)] + failure_blocks(result)
         view = report + view
@@ -340,7 +356,7 @@ def build_card(state: str, result: dict | None, meta: dict) -> dict:
         body += [{"type": "ActionSet", "spacing": "Medium", "actions": view}, hint_line()]
         modes = ["failed", "all"] if can_rerun_failed(state, result, meta) else ["all"]
         actions = [rerun_button(mode, meta["target"], meta["run_id"]) for mode in modes]
-    return envelope(style, title_text(head, status + [duration]), info_text(meta, result, False), body, actions)
+    return envelope(style, title_text(head, status + [duration], kind), info_text(meta, result, False), body, actions)
 
 
 def fallback_card(meta: dict) -> dict:
@@ -356,7 +372,7 @@ def webhook_body(card: dict) -> dict:
         {"contentType": "application/vnd.microsoft.card.adaptive", "contentUrl": None, "content": card}]}
 
 
-# ── 앞 잡 판단: 이미 실행 중 · 실패 목록 없음 · 재실행 중 ──────────
+# ── 앞 잡 판단: 이미 실행 중 · 실패 목록 없음 · 재실행 시작 ──────────
 
 MSG_BUSY = "이번 요청은 건너뛰었어요. 실행 중인 테스트가 끝나면 결과 카드가 와요."
 MSG_RERUN = "끝나면 결과 카드가 와요."
@@ -385,10 +401,13 @@ def busy_card(name: str, blocker_url: str) -> dict:
 
 
 def rerun_card(name: str, label: str, run_url: str) -> dict:
-    """「재실행 중」 카드 — 재실행 버튼으로 새 실행이 시작됐다고 알린다. label 은 rerun_label() 의 글자."""
-    title = title_text(f"⏳ {name} 회귀 테스트", ["재실행 중"])
+    """「재실행 시작」 카드 — 재실행 버튼으로 새 실행이 시작됐다고 알린다. label 은 rerun_label() 의 글자.
+
+    끝난 뒤에도 채팅에 그대로 남으므로(고치거나 지울 수 없다) 「~ 중」이라고 적지 않는다.
+    """
+    title = title_text(f"🔁 {name} 회귀 테스트", ["재실행 시작"])
     return envelope("default", title, nb(label), [tb(MSG_RERUN, spacing="Small")],
-                    [button("실행 중인 테스트 보기", run_url)])
+                    [button("실행 기록 보기", run_url)])
 
 
 def no_list_card(name: str, target: str, run_id: str) -> dict:
@@ -421,12 +440,12 @@ def earlier_run(args, ignore_id):
                        f"?event=repository_dispatch&per_page=100", token).get("workflow_runs", [])
         return find_blocker(runs, my_id, to_int(args.run_attempt, 1), ignore_id)
     except Exception as exc:
-        debug(f"busy 확인 실패 — 막지 않아요: {exc!r}")
+        debug(f"busy 확인 실패 — 막지 않아요: {exc_text(exc)}")
         return None
 
 
 def busy_decision(args) -> tuple[str, dict | None]:
-    """(판단, 카드). 앞선 실행 → 실패 목록 → 재실행 중 순서로 보고 처음 맞는 것을 돌려준다."""
+    """(판단, 카드). 앞선 실행 → 실패 목록 → 재실행 시작 순서로 보고 처음 맞는 것을 돌려준다."""
     mode = args.mode if args.mode in RERUN_TITLES else ""   # 모르는 값은 재실행이 아닌 것으로 본다
     runs_url = f"https://github.com/{args.repo}/actions/runs"
     source_id = int(args.source_run) if mode and re.fullmatch(r"[0-9]+", args.source_run) else None
@@ -442,7 +461,7 @@ def busy_decision(args) -> tuple[str, dict | None]:
             count = len(requested_items(args.api, os.environ.get("GITHUB_TOKEN", ""), args.repo, args.run_id,
                                         args.source_run, args.list, args.target))
         except Exception as exc:  # 목록을 믿을 수 없으면 돌리지 않고 「전체」 버튼을 준다
-            debug(f"실패 목록을 쓸 수 없어요: {exc!r}")
+            debug(f"실패 목록을 쓸 수 없어요: {exc_text(exc)}")
             return "nolist", no_list_card(args.name, args.target, args.run_id)
     return "rerun", rerun_card(args.name, rerun_label(mode, count, args.target), f"{runs_url}/{args.run_id}")
 
@@ -461,7 +480,8 @@ def busy_main(argv: list[str]) -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--api", default=API_DEFAULT, help="github.api_url")
     parser.add_argument("--target", default="", help="테스트(예: appium-ios)")
-    parser.add_argument("--mode", default="", help="재실행 버튼이 보낸 값(failed · all)")
+    # GitHub 식의 == 와 테스트 단계의 셸은 대소문자를 가리지 않는다 — 여기서도 소문자로 맞춘다(결과 카드도 같다)
+    parser.add_argument("--mode", default="", type=str.lower, help="재실행 버튼이 보낸 값(failed · all)")
     parser.add_argument("--source-run", default="", help="재실행 버튼이 있던 카드의 실행 번호(버튼이 보낸 run_id)")
     parser.add_argument("--list", default="", help="mode=failed 일 때 받은 failed-tests.json")
     try:
@@ -547,7 +567,7 @@ def read_failed_list(path: str, target: str) -> list[str]:
         with open(path, encoding="utf-8") as fp:
             data = json.load(fp)
     except (OSError, ValueError) as exc:
-        raise ValueError(f"실패 목록을 읽지 못했어요: {exc!r}") from exc
+        raise ValueError(f"실패 목록을 읽지 못했어요: {exc_text(exc)}") from exc
     if not isinstance(data, dict) or data.get("target") != target:
         raise ValueError(f"{target} 의 실패 목록이 아니에요")
     if not valid_items(target, data.get("items")):
@@ -565,10 +585,10 @@ def requested_items(api: str, token: str, repo: str, run_id: str, source_run: st
                     target: str) -> list[str]:
     """source_run 이 남긴 실패 목록. 실행을 확인한 뒤에만 읽고, 문제가 있으면 예외를 낸다."""
     if not re.fullmatch(r"[0-9]+", source_run):   # 버튼에서 온 값 — 주소에 넣기 전에 확인한다
-        raise ValueError(f"실행 번호가 아니에요: {source_run!r}")
+        raise ValueError(f"실행 번호가 아니에요: {log_safe(source_run)!r}")
     runs = f"{api.rstrip('/')}/repos/{repo}/actions/runs"
     if not source_run_ok(api_get(f"{runs}/{source_run}", token), api_get(f"{runs}/{run_id}", token)):
-        raise ValueError(f"이 테스트의 main 정기 · Teams 실행이 아니에요: {source_run}")
+        raise ValueError(f"이 테스트의 main 정기 · Teams 실행이 아니에요: {log_safe(source_run)}")
     return read_failed_list(path, target)
 
 
@@ -613,7 +633,7 @@ def failed_list_main(argv: list[str]) -> int:
         write_text(args.out, json.dumps({"target": args.target, "items": items}, ensure_ascii=False))
         debug(f"실패 목록 {len(items)}건 기록: {args.out}")
     except Exception as exc:  # 목록 문제로 잡이 실패하지 않게 한다
-        debug(f"실패 목록 만들기 실패: {exc!r}")
+        debug(f"실패 목록 만들기 실패: {exc_text(exc)}")
     return 0
 
 
@@ -641,7 +661,7 @@ def check_list_main(argv: list[str]) -> int:
         write_text(args.out, "".join(f"{item}\n" for item in items))
         debug(f"실패 목록 확인 {len(items)}건: {args.out}")
     except Exception as exc:  # 무엇이 잘못됐든 전체를 돌리는 쪽으로 넘어가지 않게 1로 끝낸다
-        debug(f"실패 목록 확인 실패 — 멈춰요: {exc!r}")
+        debug(f"실패 목록 확인 실패 — 멈춰요: {exc_text(exc)}")
         return 1
     return 0
 
@@ -666,7 +686,7 @@ def count_items(path):
         with open(path, encoding="utf-8") as fp:
             return sum(1 for line in fp if line.strip()) or None
     except (OSError, ValueError) as exc:
-        debug(f"요청받은 실패 목록을 읽지 못했어요: {exc!r}")
+        debug(f"요청받은 실패 목록을 읽지 못했어요: {exc_text(exc)}")
         return None
 
 
@@ -678,7 +698,7 @@ def failed_list_ready(args, kind, path, result) -> bool:
         failed = len(set(failed_specs(path))) if kind == "cypress" else len(result["failed"])
         return len(read_failed_list(args.failed_list, args.target)) == failed
     except Exception as exc:  # 목록에 문제가 있어도 카드는 보낸다 — 「실패만」 버튼만 빠진다
-        debug(f"실패 목록을 쓸 수 없어요: {exc!r}")
+        debug(f"실패 목록을 쓸 수 없어요: {exc_text(exc)}")
         return False
 
 
@@ -696,7 +716,7 @@ def rerun_meta(args, kind, path, result, list_count) -> dict:
             debug(f"플로우 수를 세지 못해 「재실행 - 실패만」을 넣지 않아요: {exc!r}")
             ready = False
     info = {"ran": ran_count(kind, path, result), "expected": expected, "list_ready": ready}
-    debug(f"재실행 정보: mode={args.mode or '없음'} 요청 목록={list_count} 돈 것={info['ran']} "
+    debug(f"재실행 정보: mode={log_safe(args.mode) or '없음'} 요청 목록={list_count} 돈 것={info['ran']} "
           f"돌아야 할 것={expected} 실패 목록 준비={'예' if info['list_ready'] else '아니오'}")
     return info
 
@@ -726,7 +746,7 @@ def parse_args(argv):
     parser.add_argument("--artifact-url", default="")
     parser.add_argument("--target", default="", help="테스트(예: appium-ios) — 비면 재실행 버튼을 넣지 않는다")
     parser.add_argument("--run-id", default="", help="github.run_id — 비면 재실행 버튼을 넣지 않는다")
-    parser.add_argument("--mode", default="", help="재실행 버튼이 보낸 값(failed · all)")
+    parser.add_argument("--mode", default="", type=str.lower, help="재실행 버튼이 보낸 값(failed · all)")
     parser.add_argument("--rerun-list", default="", help="mode=failed 일 때 요청받은 목록(failed-items.txt)")
     parser.add_argument("--failed-list", default="", help="이번 실패 목록(failed-tests.json)")
     parser.add_argument("--failed-list-upload", default="", help="실패 목록 업로드 단계의 outcome")
